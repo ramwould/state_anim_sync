@@ -1,5 +1,5 @@
 tool
-extends VBoxContainer
+extends ScrollContainer
 
 var _selection
 var plugin
@@ -16,22 +16,89 @@ func set_plugin(script):
 	_selection = plugin.get_editor_interface().get_selection()
 	_selection.connect("selection_changed", self, "_on_selection_changed")
 	
-	$"%FrameStart".connect("pressed", self, "_on_set_frame_to_start_tick")
-	$"%FrameEnd".connect("pressed", self, "_on_set_frame_to_end_tick")
+	$"%FrameStart".connect("pressed", self, "_on_set_frame_to_start_end_tick", ["start"])
+	$"%FrameEnd".connect("pressed", self, "_on_set_frame_to_start_end_tick", ["end"])
+	$"%FrameIASA".connect("pressed", self, "_on_set_frame_to_start_end_tick", ["iasa"])
+	$"%FrameHitIASA".connect("pressed", self, "_on_set_frame_to_start_end_tick", ["iasa_hit"])
 	
 	$"%BWD".connect("pressed", self, "_on_frame_adv_down")
 	$"%FWD".connect("pressed", self, "_on_frame_adv_up")
+	$"%START".connect("pressed", self, "_on_frame_set_start")
+	$"%END".connect("pressed", self, "_on_frame_set_end")
+	
+	$"%AnimSlider".connect("value_changed", self, "_on_frame_set_slider")
 	
 	$"%AnimSync".connect("toggled", self, "_on_sync_toggled")
 	$"%AnimSprites".connect("item_selected", self, "_on_animsprite_selected")
-	
-func _on_frame_adv_up():
-	_adv_spriteframe(false)
 
-func _on_frame_adv_down():
-	_adv_spriteframe(true)
+##########################################################
+func _on_frame_adv_up():
+	_adv_spriteframe("fwd")
 	
-func _adv_spriteframe(back:bool):
+func _on_frame_adv_down():
+	_adv_spriteframe("bwd")
+	
+func _on_frame_set_start():
+	_adv_spriteframe("0")
+	
+func _on_frame_set_end():
+	_adv_spriteframe("999999")
+	
+func _on_frame_set_slider(value):
+	_adv_spriteframe(str(value))
+	
+func _on_set_frame_to_start_end_tick(action:String) -> void:
+	var scene_root = plugin.get_editor_interface().get_edited_scene_root()
+	if not scene_root: return
+	
+	var anim_sprite := _get_current_animsprite()
+	if not anim_sprite or not anim_sprite.frames: return
+	var anim_names := anim_sprite.frames.get_animation_names()
+	
+	var selected := _get_single_selected_node()
+
+	var wanted_anim := _find_matching_name_from_hierarchy(selected, anim_names)
+	var effective_anim := anim_sprite.animation
+	if wanted_anim != "":
+		effective_anim = wanted_anim
+	if effective_anim == "": return
+
+	var frame_count := anim_sprite.frames.get_frame_count(effective_anim)
+	if frame_count <= 0: return
+
+	var tick = 0
+	var start_tick = 0
+	var active_ticks = 0
+	var current_node := selected
+	if  _node_has_tick_fields(current_node):
+		start_tick = int(current_node.get("start_tick"))
+		active_ticks = int(current_node.get("active_ticks"))
+		if active_ticks < 1: active_ticks = 1
+
+		tick = start_tick
+		if action == "end":
+			tick = start_tick + (active_ticks - 1)
+		
+		current_node = selected.get_parent()
+	
+	if current_node is ObjectState:
+		if action == "iasa":
+			var iasa_tick := int(current_node.get("iasa_at"))
+			tick = iasa_tick + 1
+			
+		if action == "iasa_hit":
+			var iasa_tick := int(current_node.get("iasa_on_hit"))
+			tick = iasa_tick + 1
+
+	var desired_frame := _tick_to_frame_index_for_node(tick, current_node)
+	desired_frame = Utils.int_clamp(desired_frame, 0, frame_count-1)
+
+	_adv_spriteframe(str(desired_frame))
+#	_apply_sync(null, false)
+
+##########################################################
+
+func _adv_spriteframe(action:String):
 	
 	var selected := _get_single_selected_node()
 #	if not _node_has_tick_fields(selected):
@@ -56,28 +123,18 @@ func _adv_spriteframe(back:bool):
 	var frame_count := anim_sprite.frames.get_frame_count(effective_anim)
 	if frame_count <= 0: return
 
-	var adv = 1
-	if back: adv = -1
+	var adv = 0
+	if action.is_valid_integer():
+		adv = int(action)
+	elif action == "fwd":
+		adv = anim_sprite.frame+1
+	elif action == "bwd":
+		adv = anim_sprite.frame-1
 	
-	anim_sprite.frame = Utils.int_clamp(anim_sprite.frame+adv, 0, frame_count)
+	anim_sprite.frame = Utils.int_clamp(adv, 0, frame_count)
 	set_frame(anim_sprite.frame)
 	
-	
-	
-	
-	
-
-	
-	
-	
-	
-	
-func _on_set_frame_to_start_tick() -> void:
-	_apply_sync(null, false)
-
-func _on_set_frame_to_end_tick() -> void:
-	_apply_sync(null, true)
-	
+#	only use it for selection, since it will bloat the editor with unnecessary undo actions otherwise
 func _apply_sync(start_node:Node2D, use_end_tick = false) -> void:
 	var scene_root = plugin.get_editor_interface().get_edited_scene_root()
 	if not scene_root: return
@@ -85,60 +142,7 @@ func _apply_sync(start_node:Node2D, use_end_tick = false) -> void:
 	var anim_sprite := _get_current_animsprite()
 	if not anim_sprite or not anim_sprite.frames: return
 	var anim_names := anim_sprite.frames.get_animation_names()
-
-	if start_node == null:
-		var selected := _get_single_selected_node()
-		if not _node_has_tick_fields(selected):
-			return
 		
-		var wanted_anim := _find_matching_name_from_hierarchy(selected, anim_names)
-		var effective_anim := anim_sprite.animation
-		if wanted_anim != "":
-			effective_anim = wanted_anim
-		if effective_anim == "": return
-	
-		var frame_count := anim_sprite.frames.get_frame_count(effective_anim)
-		if frame_count <= 0: return
-
-		var start_tick := int(selected.get("start_tick"))
-		var active_ticks := int(selected.get("active_ticks"))
-		if active_ticks < 1:
-			active_ticks = 1
-
-		var tick := start_tick
-		if use_end_tick:
-			tick = start_tick + (active_ticks - 1)
-
-		var desired_frame := _tick_to_frame_index_for_node(tick, selected)
-		if desired_frame < 0:
-			desired_frame = 0
-		elif desired_frame > frame_count - 1:
-			desired_frame = frame_count - 1
-		
-		var will_change_anim := (wanted_anim != "" and anim_sprite.animation != wanted_anim)
-		var will_change_frame := (anim_sprite.frame != desired_frame)
-		if not will_change_anim and not will_change_frame:
-			return
-
-		var undo = plugin.get_undo_redo()
-		undo.create_action("Hitbox Options: sync anim + set frame")
-
-		if will_change_anim:
-			undo.add_do_property(anim_sprite, "animation", wanted_anim)
-			undo.add_undo_property(anim_sprite, "animation", anim_sprite.animation)
-
-		if will_change_frame:
-			undo.add_do_property(anim_sprite, "frame", desired_frame)
-			undo.add_undo_property(anim_sprite, "frame", anim_sprite.frame)
-
-		undo.commit_action()
-		set_frame(anim_sprite.frame)
-		return
-		
-
-	if not scene_root: return
-	if not anim_sprite or not anim_sprite.frames: return
-
 	var wanted_anim := _find_matching_name_from_hierarchy(start_node, anim_names)
 	var effective_anim := anim_sprite.animation
 
@@ -150,10 +154,7 @@ func _apply_sync(start_node:Node2D, use_end_tick = false) -> void:
 	if frame_count <= 0: return
 	
 	var desired_frame := _hitbox_matching_frame(start_node)
-	if desired_frame < 0:
-		desired_frame = 0
-	elif desired_frame > frame_count - 1:
-		desired_frame = frame_count - 1
+	desired_frame = Utils.int_clamp(desired_frame, 0, frame_count-1)
 	
 	var will_change_anim := (wanted_anim != "" and anim_sprite.animation != wanted_anim)
 	var will_change_frame := (anim_sprite.frame != desired_frame) and (start_node is Hitbox or start_node is HurtboxState or start_node is LimbHurtbox)
@@ -187,11 +188,15 @@ func _apply_sync(start_node:Node2D, use_end_tick = false) -> void:
 
 
 
-func _on_sync_toggled(on):
+func _on_sync_toggled(on:bool):
 	pass
-
+		
 func _on_animsprite_selected(index:int):
-	pass
+	var anim_sprite := _get_current_animsprite()
+	if not anim_sprite or not anim_sprite.frames:
+		return
+	$"%AnimSlider".min_value = 0
+	$"%AnimSlider".max_value = anim_sprite.frames.get_frame_count(anim_sprite.animation)-1
 
 func _get_current_animsprite() -> AnimatedSprite:
 	var scene_root = plugin.get_editor_interface().get_edited_scene_root()
@@ -207,12 +212,28 @@ func _get_current_animsprite() -> AnimatedSprite:
 func _update_hitbox_panel_state() -> void:
 	var node = _get_single_selected_node()
 	var ok := _node_has_tick_fields(node)
+	var is_objstate = (node is ObjectState)
 	$"%FrameStart".disabled = not ok
 	$"%FrameEnd".disabled = not ok
+	$"%FrameIASA".disabled = not is_objstate and not ok
+	$"%FrameHitIASA".disabled = not is_objstate and not ok
+	if is_objstate:
+		if node.get("iasa_at") <= -1:
+			$"%FrameIASA".disabled = true
+		if node.get("iasa_on_hit") <= -1:
+			$"%FrameHitIASA".disabled = true
+	elif ok:
+		if node.get_parent().get("iasa_at") <= -1:
+			$"%FrameIASA".disabled = true
+		if node.get_parent().get("iasa_on_hit") <= -1:
+			$"%FrameHitIASA".disabled = true
 	$"%FWD".disabled = false
 	$"%BWD".disabled = false
+	$"%START".disabled = false
+	$"%END".disabled = false
 	$"%AnimSync".disabled = false
 	$"%AnimSprites".disabled = false
+	$"%AnimSlider".editable = true
 	
 	var scene_root = plugin.get_editor_interface().get_edited_scene_root()
 	if not scene_root:
@@ -220,6 +241,7 @@ func _update_hitbox_panel_state() -> void:
 		return
 		
 	last_selected_node_index = $"%AnimSprites".get_selected_id()
+
 	$"%AnimSprites".clear()
 	$"%AnimSprites".add_item("Default")
 	for i in get_animsprites(scene_root):
@@ -236,15 +258,20 @@ func _update_hitbox_panel_state() -> void:
 		$"%AnimNumber".text = "   "
 		$"%FWD".disabled = true
 		$"%BWD".disabled = true
+		$"%START".disabled = true
+		$"%END".disabled = true
 		$"%AnimSync".disabled = true
 		$"%AnimSync".set_pressed_no_signal(false)
+		$"%AnimSlider".editable = false
 		return
+	$"%AnimSlider".min_value = 0
+	$"%AnimSlider".max_value = anim_sprite.frames.get_frame_count(anim_sprite.animation)-1
 	set_frame(anim_sprite.frame)
 
 func _on_selection_changed() -> void:
 	_update_hitbox_panel_state()
 	var scene_root = plugin.get_editor_interface().get_edited_scene_root()
-	last_scene_root = scene_root
+	last_scene_root = scene_root	
 	_sync_for_current_selection()
 
 func _sync_for_current_selection() -> void:
@@ -256,6 +283,7 @@ func _sync_for_current_selection() -> void:
 	var picked = nodes[0]
 	if not $"%AnimSync".pressed:
 		_apply_sync(picked)
+	ticks_per_frame = _set_ticks_per_frame(picked)
 	_update_hitbox_panel_state()
 
 func _dfs_find_first_animated_sprite(n: Node) -> AnimatedSprite:
@@ -300,11 +328,6 @@ func _find_matching_name_from_hierarchy(node: Node, anim_names: PoolStringArray)
 func _hitbox_matching_frame(node: Node) -> int:
 	var current := node
 	
-	ticks_per_frame = 1.0
-	if current.get_parent() is ObjectState:
-		ticks_per_frame = current.get_parent().ticks_per_frame
-		ticks_per_frame = max(ticks_per_frame, 1.0)
-		
 	if current is Hitbox:
 		return int(ceil(current.start_tick/ticks_per_frame)) - 1
 		
@@ -312,6 +335,17 @@ func _hitbox_matching_frame(node: Node) -> int:
 		return int(ceil(current.start_tick/ticks_per_frame))
 		
 	return 0
+
+func _set_ticks_per_frame(node: Node) -> int:
+	var current := node
+	var value = 1.0
+	if current is ObjectState:
+		value = current.ticks_per_frame
+		value = max(value, 1.0)
+	elif current.get_parent() is ObjectState:
+		value = current.get_parent().ticks_per_frame
+		value = max(value, 1.0)
+	return value
 	
 func _get_single_selected_node() -> Node:
 	if not _selection:
@@ -334,14 +368,9 @@ func _node_has_tick_fields(n: Node) -> bool:
 	return ("start_tick" in n) and ("active_ticks" in n)
 
 func _tick_to_frame_index_for_node(tick: int, n: Node) -> int:
-
-	if _is_hitbox(n):
-		return int(ceil(tick/ticks_per_frame)) - 1
-
-	if _is_collision_box(n):
-		return int(ceil(tick/ticks_per_frame))
-
-	return tick - 1
+	if _is_hitbox(n): 				return int(ceil(tick/ticks_per_frame)) - 1
+	elif _is_collision_box(n): 		return int(ceil(tick/ticks_per_frame))
+	else: 							return int(ceil(tick/ticks_per_frame)) - 1
 
 func _is_hitbox(n: Node) -> bool:
 	return n is Hitbox
@@ -350,4 +379,8 @@ func _is_collision_box(n: Node) -> bool:
 	return (n is HurtboxState) or (n is LimbHurtbox)
 
 func set_frame(frame:int):
-	$"%AnimNumber".text = str(" ", frame+1, " ")
+	
+	if ticks_per_frame > 1.0: 	$"%AnimNumber".text = str(" ", frame+1, " (", (frame*ticks_per_frame)+1, ") ")
+	else: 						$"%AnimNumber".text = str(" ", frame+1, " ")
+	
+	$"%AnimSlider".value = frame
