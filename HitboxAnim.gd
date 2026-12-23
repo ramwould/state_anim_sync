@@ -380,7 +380,7 @@ func _is_collision_box(n: Node) -> bool:
 
 func set_frame(frame:int):
 	
-	if ticks_per_frame > 1.0: 	$"%AnimNumber".text = str(" ", frame+1, " (", (frame*ticks_per_frame)+1, ") ")
+	if ticks_per_frame > 1.0: 	$"%AnimNumber".text = str(" ", frame+1, " (", ((frame*ticks_per_frame)+1), "-", (frame*ticks_per_frame)+int(ticks_per_frame), ") ")
 	else: 						$"%AnimNumber".text = str(" ", frame+1, " ")
 	
 	$"%AnimSlider".value = frame
