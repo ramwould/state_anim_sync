@@ -212,21 +212,49 @@ func _get_current_animsprite() -> AnimatedSprite:
 func _update_hitbox_panel_state() -> void:
 	var node = _get_single_selected_node()
 	var ok := _node_has_tick_fields(node)
-	var is_objstate = (node is ObjectState)
 	$"%FrameStart".disabled = not ok
+	$"%FrameStart".text = "Set frame to start_tick"
 	$"%FrameEnd".disabled = not ok
-	$"%FrameIASA".disabled = not is_objstate and not ok
-	$"%FrameHitIASA".disabled = not is_objstate and not ok
+	$"%FrameEnd".text = "Set frame to end_tick"
+	$"%FrameIASA".disabled = false
+	$"%FrameIASA".text = "Set frame to iasa"
+	$"%FrameHitIASA".disabled = false
+	$"%FrameHitIASA".text = "Set frame to iasa on hit"
+	
+	var is_objstate = ((node.get("iasa_at") is int) and (node.get("iasa_on_hit") is int))
+	var is_objstate_parent = ((node.get_parent().get("iasa_at") is int) and (node.get_parent().get("iasa_on_hit") is int))
+	
 	if is_objstate:
-		if node.get("iasa_at") <= -1:
+		if node.iasa_at <= -1:
 			$"%FrameIASA".disabled = true
-		if node.get("iasa_on_hit") <= -1:
+		else: $"%FrameIASA".text += str(" (",node.iasa_at+1,"f)")
+		if node.iasa_on_hit <= -1:
 			$"%FrameHitIASA".disabled = true
+		else: $"%FrameHitIASA".text += str(" (",node.iasa_on_hit+1,"f)")
+		
 	elif ok:
-		if node.get_parent().get("iasa_at") <= -1:
+		var start_tick = int(node.start_tick)
+		var active_ticks = int(node.active_ticks)
+		if active_ticks < 1: active_ticks = 1
+		var end_tick = start_tick + (active_ticks - 1)
+		$"%FrameStart".text += str(" (",start_tick,"f)")
+		$"%FrameEnd".text += str(" (",end_tick,"f)")
+		
+		if is_objstate_parent:
+			if node.get_parent().iasa_at <= -1:
+				$"%FrameIASA".disabled = true
+			else: $"%FrameIASA".text += str(" (",node.get_parent().iasa_at+1,"f)")
+			if node.get_parent().iasa_on_hit <= -1:
+				$"%FrameHitIASA".disabled = true
+			else: $"%FrameHitIASA".text += str(" (",node.get_parent().iasa_on_hit+1,"f)")
+		else:
 			$"%FrameIASA".disabled = true
-		if node.get_parent().get("iasa_on_hit") <= -1:
 			$"%FrameHitIASA".disabled = true
+			
+	else:
+		$"%FrameIASA".disabled = true
+		$"%FrameHitIASA".disabled = true
+			
 	$"%FWD".disabled = false
 	$"%BWD".disabled = false
 	$"%START".disabled = false
